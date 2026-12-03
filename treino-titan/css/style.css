@@ -197,3 +197,25 @@ label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px
 .core-in { width: 64%; aspect-ratio: 1; border-radius: 50%; background: #0f1115ee; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; }
 .core-in span { font-size: 13px; font-weight: 900; line-height: 1.1; }
 .core-in small { font-size: 10px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Séries por deslize */
+.spages { display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; margin-top: 4px; }
+.spages::-webkit-scrollbar { display: none; }
+.sp { flex: 0 0 100%; scroll-snap-align: start; scroll-snap-stop: always; box-sizing: border-box; padding: 2px; }
+.swipehint { text-align: center; font-size: 12px; color: var(--muted); margin-top: 6px; letter-spacing: .04em; }
+.dot.cur { background: var(--accent); border-color: var(--accent); }
+.dot.done { background: var(--ok); border-color: var(--ok); }
+.dot.cur.done { background: var(--ok); border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.sets-dots .dot { width: 14px; height: 14px; cursor: pointer; }
+.done-tag { margin: 8px auto 0; display: inline-block; padding: 4px 12px; border-radius: 999px; background: #2ecc7120; border: 1px solid #2ecc7188; color: var(--ok); font-weight: 800; font-size: 13px; }
+.run { text-align: center; }
+
+.sp { min-height: 280px; }
+
+/* barra de descanso fixa no rodapé: não desloca o conteúdo */
+.restbar { position: sticky; bottom: -20px; z-index: 3; display: flex; align-items: center; gap: 8px; margin: 10px -14px -20px; padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); background: #12151bf5; border-top: 1px solid #ff5a1f66; }
+.restbar[hidden] { display: none; }
+.restbar b { font-size: 20px; font-variant-numeric: tabular-nums; min-width: 48px; }
+.restbar .rbar { flex: 1; height: 6px; border-radius: 99px; background: var(--card2); overflow: hidden; }
+.restbar .rbar i { display: block; height: 100%; width: 100%; background: var(--accent); transition: width .25s linear; }
+.restbar .btn { padding: 6px 12px; }

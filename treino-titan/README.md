@@ -179,8 +179,9 @@ Fotos: [free-exercise-db](https://github.com/yuhonas/free-exercise-db) (Unlicens
 
 - **Iniciar treino** abre um mapa: a bolinha do meio é **Iniciar** (depois vira **Finalizar**, com o tempo do treino) e cada exercício do dia é uma bolinha ligada a ela.
 - Toque em **qualquer** bolinha, em qualquer ordem. O anel da bolinha mostra as séries feitas, a linha e o ✓ ficam verdes quando o exercício conclui.
-- Dentro do exercício: as **duas imagens** lado a lado (toque para ampliar), foco, séries × repetições, descanso, última carga e campos de carga/reps. **‹ ›** vão para o exercício anterior/próximo, **◉ Mapa** volta ao grafo, e **Desfazer série** corrige um registro.
-- O descanso continua correndo se você mudar de exercício (aparece uma faixa no topo).
+- Dentro do exercício: as **duas imagens** lado a lado (toque para ampliar), foco, séries × repetições, descanso, última carga. **‹ ›** vão para o exercício anterior/próximo e **◉ Mapa** (ou o ✕) volta ao grafo.
+- **Séries por deslize:** cada série é uma página com carga e repetições. **Deslize para o lado** para ir à série seguinte (ela já vem com os valores da anterior) e para trás para corrigir. O botão **Série feita ✓** aparece só na **última série** e conclui o exercício. As bolinhas de cima mostram o andamento e também levam à série tocada.
+- Ao passar para a série seguinte o descanso começa numa barra fixa no rodapé (**+15s** / **Pular**); se você mudar de exercício, ele continua numa faixa no topo.
 - **Finalizar** marca o dia como concluído (pede confirmação se faltar exercício). Com mais de 8 exercícios o mapa mostra só foto e número.
 
 ## 7. Próximo passo: Flutter (APK)
