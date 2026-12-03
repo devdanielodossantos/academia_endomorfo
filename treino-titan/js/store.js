@@ -190,6 +190,17 @@ export function logSet(exId, setIndex, kg, reps, dayKey) {
   save({ silent: true });
 }
 
+// Desfaz o registro de uma série (usado no modo treino)
+export function unlogSet(exId, setIndex) {
+  const log = state.logs[todayKey()];
+  const arr = log?.sets?.[exId];
+  if (!arr) return;
+  arr[setIndex] = null;
+  while (arr.length && !arr[arr.length - 1]) arr.pop();
+  if (!arr.length) delete log.sets[exId];
+  save({ silent: true });
+}
+
 // Última carga registrada para o exercício
 export function lastLog(exId) {
   const dates = Object.keys(state.logs).sort().reverse();

@@ -1,7 +1,7 @@
 import {
   state, onChange, save, allExercises, getExercise, addCustomExercise, deleteCustomExercise,
   activePlan, setActivePlan, addPlan, deletePlan, resetDefaultPlan, replaceAll, snapshot,
-  logSet, lastLog, todayKey, cycleInfo, rotatePlan, setDone, weekDoneDays,
+  logSet, unlogSet, lastLog, todayKey, cycleInfo, rotatePlan, setDone, weekDoneDays,
 } from './store.js';
 import { GROUPS, GROUP_ORDER, GROUP_TO_DB, DAY_KEYS, DAY_LABELS, DAY_FULL } from './data/exercises.js';
 import { clonePlan, blankPlan } from './data/plan.js';
@@ -37,8 +37,8 @@ function toast(msg) {
   toastTimer = setTimeout(() => t.classList.add('hidden'), 2200);
 }
 
-function openSheet(html, { onMount, wide } = {}) {
-  modal.innerHTML = `<div class="sheet"${wide ? ' style="max-width:900px"' : ''}>${html}</div>`;
+function openSheet(html, { onMount, wide, full } = {}) {
+  modal.innerHTML = `<div class="sheet${full ? ' full' : ''}"${wide ? ' style="max-width:900px"' : ''}>${html}</div>`;
   modal.classList.remove('hidden');
   modal.onclick = (e) => { if (e.target === modal) closeSheet(); };
   const closeBtn = modal.querySelector('[data-close]');
@@ -580,7 +580,7 @@ function cycleSheet() {
 }
 
 // =====================================================
-// MODO TREINO (relógio de etapas)
+// MODO TREINO — grafo: bolinha central (Iniciar/Finalizar) + um nó por exercício, em qualquer ordem
 // =====================================================
 function beep(freq = 880, ms = 160) {
   try {
@@ -594,15 +594,24 @@ function beep(freq = 880, ms = 160) {
   } catch (e) { /* sem áudio */ }
 }
 
-let run = null; // estado do treino em andamento
+let run = null; // { dayKey, title, items, done:{i:n}, last:{i:{kg,reps}}, cur:null|i, startedAt, rest:null|{i,endAt,total,extra}, timer }
 let wakeLock = null;
+
+const fmtClock = (sec) => {
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
+};
+const isCardio = (it) => /min/i.test(it.reps);
+const setsDone = (i) => run.done[i] || 0;
+const exComplete = (i) => setsDone(i) >= run.items[i].sets;
 
 async function startWorkout() {
   const plan = activePlan();
   const day = plan.days[ui.day];
   const items = day.items.filter((it) => getExercise(it.exId));
   if (!items.length) return;
-  run = { dayKey: ui.day, title: day.title, items, i: 0, s: 0, phase: 'work', endAt: 0, extra: 0, timer: null, done: 0, total: items.reduce((a, b) => a + b.sets, 0) };
+  run = { dayKey: ui.day, title: day.title, items, done: {}, last: {}, cur: null, startedAt: null, rest: null, lastBeep: null, timer: null };
+  run.timer = setInterval(tickRun, 250);
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) { /* ignora */ }
   drawRun();
 }
@@ -615,133 +624,266 @@ function stopRun() {
   closeSheet();
 }
 
-function drawRun() {
-  if (!run) return;
-  const it = run.items[run.i];
-  const ex = getExercise(it.exId);
-  const pct = Math.round((run.done / run.total) * 100);
-  const dots = Array.from({ length: it.sets }, (_, k) => `<span class="dot ${k < run.s ? 'done' : k === run.s ? 'cur' : ''}"></span>`).join('');
-  const last = lastLog(it.exId);
+function beginIfNeeded() {
+  if (!run.startedAt) run.startedAt = Date.now();
+}
 
-  if (run.phase === 'rest') {
-    const next = nextStep();
-    const nextEx = next ? getExercise(run.items[next.i].exId) : null;
-    openSheet(`
-      <div class="bar"><h3>${esc(run.title)}</h3><button data-close>✕</button></div>
-      <div class="progress"><i style="width:${pct}%"></i></div>
-      <div class="run">
-        <div class="count">Descanso</div>
-        <div class="timer">
-          <svg width="190" height="190" viewBox="0 0 190 190"><circle cx="95" cy="95" r="86" fill="none" stroke="var(--card2)" stroke-width="10"/><circle id="ring" cx="95" cy="95" r="86" fill="none" stroke="var(--accent)" stroke-width="10" stroke-linecap="round" stroke-dasharray="540.4" stroke-dashoffset="0"/></svg>
-          <div class="t" id="clock">0:00</div>
-        </div>
-        <div class="muted">A seguir: <b>${esc(nextEx?.name || '')}</b> — série ${next ? next.s + 1 : ''}/${next ? run.items[next.i].sets : ''}</div>
-        <div class="row" style="justify-content:center;margin-top:14px">
-          <button class="btn" id="plus">+15s</button>
-          <button class="btn primary" id="skip">Pular descanso</button>
-        </div>
-      </div>
-    `, {
-      onMount: (s) => {
-        s.querySelector('[data-close]').onclick = confirmQuit;
-        s.querySelector('#plus').onclick = () => { run.endAt += 15000; run.extra += 15; };
-        s.querySelector('#skip').onclick = () => endRest();
-        tick();
-      },
-    });
-    return;
-  }
-
-  openSheet(`
-    <div class="bar"><h3>${esc(run.title)}</h3><button data-close>✕</button></div>
-    <div class="progress"><i style="width:${pct}%"></i></div>
-    <div class="run">
-      <div class="count">Exercício ${run.i + 1}/${run.items.length}</div>
-      ${thumb(ex, 'detail-img')}
-      <div class="big-name">${esc(ex.name)}</div>
-      <div class="muted small">${esc(ex.foco || '')}</div>
-      <div class="target">Série ${run.s + 1}/${it.sets} • ${esc(it.reps)}</div>
-      <div class="sets-dots">${dots}</div>
-      ${/min/i.test(it.reps) ? `<p class="muted">Cardio: faça ${esc(it.reps)} em ritmo leve/moderado.</p>` : `
-      <div class="setrow">
-        <div><label>Carga (kg)</label><input id="kg" type="number" inputmode="decimal" step="0.5" value="${last ? esc(last.kg) : ''}"></div>
-        <div><label>Reps</label><input id="reps" type="number" inputmode="numeric" value="${last ? esc(last.reps) : ''}"></div>
-      </div>`}
-      <button class="btn primary big" id="done">Série feita ✓</button>
-      <div class="row" style="justify-content:center;margin-top:10px">
-        <button class="btn ghost" id="skipEx">Pular exercício</button>
-      </div>
-    </div>
-  `, {
+// Abre a folha em tela cheia; o toque no fundo não fecha o treino por engano
+function runSheet(html, onMount) {
+  openSheet(html, {
+    full: true,
     onMount: (s) => {
+      modal.onclick = null;
       s.querySelector('[data-close]').onclick = confirmQuit;
-      s.querySelector('#done').onclick = () => {
-        const kg = s.querySelector('#kg')?.value;
-        const reps = s.querySelector('#reps')?.value;
-        if (kg || reps) logSet(it.exId, run.s, kg || '0', reps || '', run.dayKey);
-        run.done += 1;
-        advance();
-      };
-      s.querySelector('#skipEx').onclick = () => { run.done += it.sets - run.s; run.s = it.sets - 1; advance(true); };
+      onMount(s);
+      syncRestUI();
     },
   });
 }
 
-function nextStep() {
-  const it = run.items[run.i];
-  if (run.s + 1 < it.sets) return { i: run.i, s: run.s + 1 };
-  if (run.i + 1 < run.items.length) return { i: run.i + 1, s: 0 };
-  return null;
+function drawRun() {
+  if (!run) return;
+  if (run.cur === null) drawHub(); else drawExercise();
 }
 
-function advance(skipRest = false) {
-  const it = run.items[run.i];
-  const nxt = nextStep();
-  if (!nxt) return finishRun();
-  if (!skipRest && it.rest > 0) {
-    run.phase = 'rest';
-    run.restTotal = it.rest;
-    run.extra = 0;
-    run.endAt = Date.now() + it.rest * 1000;
-    drawRun();
-    run.timer = setInterval(tick, 250);
-  } else {
-    run.i = nxt.i; run.s = nxt.s; run.phase = 'work'; drawRun();
+const restChipHTML = `<div class="restchip" id="chip" hidden>⏱ Descanso <b id="chip-clock">0:00</b> <button class="btn" id="chip-skip">pular</button></div>`;
+
+function totals() {
+  let sets = 0, done = 0, ex = 0;
+  run.items.forEach((it, i) => { sets += it.sets; done += Math.min(setsDone(i), it.sets); if (exComplete(i)) ex += 1; });
+  return { sets, done, ex, n: run.items.length, pct: sets ? Math.round((done / sets) * 100) : 0 };
+}
+
+function drawHub() {
+  const n = run.items.length;
+  const R = n > 9 ? 37 : 35;
+  const size = n > 10 ? 15 : n > 7 ? 17 : 19;
+  const lw = n > 9 ? 58 : 82;
+  const t = totals();
+  const spokes = [];
+  const nodes = run.items.map((it, i) => {
+    const ex = getExercise(it.exId);
+    const ang = -Math.PI / 2 + (2 * Math.PI * i) / n;
+    const x = (50 + R * Math.cos(ang)).toFixed(2), y = (50 + R * Math.sin(ang)).toFixed(2);
+    const d = setsDone(i);
+    const st = d >= it.sets ? 'done' : d > 0 ? 'part' : '';
+    spokes.push(`<line x1="50" y1="50" x2="${x}" y2="${y}" class="spoke ${st}"/>`);
+    const src = imageFor(ex);
+    const icon = GROUPS[ex.group]?.icon || '🏋️';
+    const face = src ? `<img src="${esc(src)}" alt="" loading="lazy" onerror="this.parentNode.textContent='${icon}'">` : icon;
+    return `<button class="node ${st}" data-i="${i}" style="left:${x}%;top:${y}%;width:${size}%;--p:${Math.round((Math.min(d, it.sets) / it.sets) * 360)}deg" aria-label="${esc(ex.name)}">
+      <span class="ni">${face}</span><span class="num">${i + 1}</span>${st === 'done' ? '<span class="ck">✓</span>' : ''}
+      <span class="lbl">${esc(ex.name)}</span></button>`;
+  }).join('');
+
+  const started = !!run.startedAt;
+  const core = started
+    ? `<button class="core fin" id="core"><span>Finalizar</span><small id="core-clock">${fmtClock(Math.floor((Date.now() - run.startedAt) / 1000))}</small></button>`
+    : `<button class="core" id="core"><span>▶ Iniciar</span><small>${n} exercícios</small></button>`;
+
+  runSheet(`
+    <div class="bar"><h3>${esc(run.title)}</h3><button data-close>✕</button></div>
+    <div class="progress"><i style="width:${t.pct}%"></i></div>
+    <div class="muted small" style="text-align:center">${t.ex}/${t.n} exercícios • ${t.done}/${t.sets} séries</div>
+    ${restChipHTML}
+    <div class="hub ${n > 8 ? 'dense' : ''}" style="--lw:${lw}px">
+      <svg class="spokes" viewBox="0 0 100 100" preserveAspectRatio="none">${spokes.join('')}</svg>
+      ${nodes}
+      ${core}
+    </div>
+    <p class="muted small" style="text-align:center;margin:18px 0 0">Toque em uma bolinha para treinar aquele exercício — a ordem é livre.</p>
+  `, (s) => {
+    s.querySelector('#core').onclick = () => {
+      if (!run.startedAt) { run.startedAt = Date.now(); beep(880, 120); drawRun(); }
+      else confirmFinish();
+    };
+    s.querySelectorAll('.node').forEach((b) => {
+      b.onclick = () => { beginIfNeeded(); run.cur = Number(b.dataset.i); drawRun(); };
+    });
+  });
+}
+
+function exImagesHTML(ex) {
+  const a = imageFor(ex), b = secondImageFor(ex);
+  const icon = GROUPS[ex.group]?.icon || '🏋️';
+  if (!a) return `<div class="detail-img">${icon}</div>`;
+  const one = (src) => `<div class="detail-img zoomable"><img src="${esc(src)}" alt="" onerror="this.parentNode.textContent='${icon}'"></div>`;
+  return `<div class="${b ? 'imgs2' : ''}" id="exImgs">${one(a)}${b ? one(b) : ''}</div>${b ? '<div class="muted small" style="text-align:center;margin-top:4px">Toque numa imagem para ampliar</div>' : ''}`;
+}
+
+function drawExercise() {
+  const i = run.cur;
+  const it = run.items[i];
+  const ex = getExercise(it.exId);
+  const n = run.items.length;
+  const d = setsDone(i);
+  const complete = d >= it.sets;
+  const cardio = isCardio(it);
+  const last = run.last[i] || lastLog(it.exId);
+  const t = totals();
+  const dots = Array.from({ length: it.sets }, (_, k) => `<span class="dot ${k < d ? 'done' : k === d ? 'cur' : ''}"></span>`).join('');
+  const hist = lastLog(it.exId);
+
+  runSheet(`
+    <div class="bar"><h3>${esc(run.title)}</h3><button data-close>✕</button></div>
+    <div class="progress"><i style="width:${t.pct}%"></i></div>
+    <div class="row nav">
+      <button class="btn" id="prev">‹</button>
+      <button class="btn grow" id="back">◉ Mapa (${i + 1}/${n})</button>
+      <button class="btn" id="next">›</button>
+    </div>
+    ${restChipHTML}
+    <div class="run">
+      ${exImagesHTML(ex)}
+      <div class="big-name">${esc(ex.name)}</div>
+      <div class="muted small">${esc(GROUPS[ex.group]?.label || '')} • ${esc(ex.equip || '')}${ex.foco ? ' • ' + esc(ex.foco) : ''}</div>
+      <div class="target">${complete ? '✓ Concluído' : `Série ${d + 1}/${it.sets} • ${esc(it.reps)}`}</div>
+      <div class="muted small">${it.sets} × ${esc(it.reps)}${it.rest ? ` • descanso ${it.rest}s` : ''}${hist ? ` • última: ${esc(hist.kg)}kg×${esc(hist.reps)}` : ''}</div>
+      <div class="sets-dots">${dots}</div>
+
+      <div class="restpanel" id="restpanel" hidden>
+        <div class="timer sm">
+          <svg viewBox="0 0 190 190"><circle cx="95" cy="95" r="86" fill="none" stroke="var(--card2)" stroke-width="10"/><circle id="ring" cx="95" cy="95" r="86" fill="none" stroke="var(--accent)" stroke-width="10" stroke-linecap="round" stroke-dasharray="540.4" stroke-dashoffset="0"/></svg>
+          <div class="t" id="clock">0:00</div>
+        </div>
+        <div class="row" style="justify-content:center">
+          <button class="btn" id="plus">+15s</button>
+          <button class="btn primary" id="skipRest">Pular descanso</button>
+        </div>
+      </div>
+
+      ${complete ? `
+        <div style="margin-top:12px"><button class="btn primary big" id="toHub">◉ Voltar ao mapa</button></div>
+        <div class="row" style="justify-content:center;margin-top:8px"><button class="btn ghost" id="undo">↩ Desfazer última série</button></div>
+      ` : `
+        ${cardio ? `<p class="muted">Cardio: faça ${esc(it.reps)} em ritmo leve/moderado.</p>` : `
+        <div class="setrow">
+          <div><label>Carga (kg)</label><input id="kg" type="number" inputmode="decimal" step="0.5" value="${last ? esc(last.kg) : ''}"></div>
+          <div><label>Reps</label><input id="reps" type="number" inputmode="numeric" value="${last ? esc(last.reps) : ''}"></div>
+        </div>`}
+        <button class="btn primary big" id="done">Série feita ✓</button>
+        ${d > 0 ? '<div class="row" style="justify-content:center;margin-top:8px"><button class="btn ghost" id="undo">↩ Desfazer série</button></div>' : ''}
+      `}
+    </div>
+  `, (s) => {
+    const go = (k) => { run.cur = ((k % n) + n) % n; drawRun(); };
+    s.querySelector('#prev').onclick = () => go(i - 1);
+    s.querySelector('#next').onclick = () => go(i + 1);
+    s.querySelector('#back').onclick = () => { run.cur = null; drawRun(); };
+
+    const imgs = s.querySelector('#exImgs');
+    if (imgs && imgs.classList.contains('imgs2')) {
+      imgs.onclick = (e) => {
+        const box = e.target.closest('.zoomable'); if (!box) return;
+        if (imgs.classList.contains('zoomed')) { imgs.classList.remove('zoomed'); imgs.querySelectorAll('.on').forEach((x) => x.classList.remove('on')); }
+        else { imgs.classList.add('zoomed'); box.classList.add('on'); }
+      };
+    }
+
+    s.querySelector('#plus').onclick = () => { if (run.rest) { run.rest.endAt += 15000; run.rest.extra += 15; } };
+    s.querySelector('#skipRest').onclick = () => { run.rest = null; syncRestUI(); };
+
+    const toHub = s.querySelector('#toHub');
+    if (toHub) toHub.onclick = () => { run.cur = null; drawRun(); };
+
+    const undo = s.querySelector('#undo');
+    if (undo) undo.onclick = () => {
+      const k = setsDone(i) - 1;
+      if (k < 0) return;
+      run.done[i] = k;
+      unlogSet(it.exId, k);
+      if (run.rest && run.rest.i === i) run.rest = null;
+      drawRun();
+    };
+
+    const doneBtn = s.querySelector('#done');
+    if (doneBtn) doneBtn.onclick = () => {
+      const kg = s.querySelector('#kg')?.value;
+      const reps = s.querySelector('#reps')?.value;
+      if (!cardio && (kg || reps)) logSet(it.exId, d, kg || '0', reps || '', run.dayKey);
+      if (!cardio) run.last[i] = { kg, reps };
+      run.done[i] = d + 1;
+      beginIfNeeded();
+      if (run.done[i] >= it.sets) {
+        run.rest = null;
+        beep(1040, 160);
+        const all = totals().ex === n;
+        toast(all ? 'Todos os exercícios concluídos! Toque em Finalizar 🔥' : 'Exercício concluído ✓');
+        run.cur = null;
+      } else if (it.rest > 0) {
+        run.rest = { i, endAt: Date.now() + it.rest * 1000, total: it.rest, extra: 0 };
+        run.lastBeep = null;
+      }
+      drawRun();
+    };
+  });
+}
+
+// Mostra/oculta o descanso (painel grande no exercício atual; faixa pequena nas outras telas)
+function syncRestUI() {
+  if (!run) return;
+  const r = run.rest;
+  const panel = $('#restpanel'), chip = $('#chip');
+  const here = !!r && run.cur !== null && r.i === run.cur;
+  if (panel) panel.hidden = !here;
+  if (chip) chip.hidden = !r || here;
+  if (r) updateRestClock();
+}
+
+function updateRestClock() {
+  const r = run.rest; if (!r) return;
+  const left = Math.max(0, Math.ceil((r.endAt - Date.now()) / 1000));
+  const txt = fmtClock(left);
+  const clock = $('#clock'), ring = $('#ring'), cc = $('#chip-clock');
+  if (clock) clock.textContent = txt;
+  if (cc) cc.textContent = txt;
+  if (ring) ring.style.strokeDashoffset = String(540.4 * (1 - left / (r.total + r.extra)));
+  const skip = $('#chip-skip');
+  if (skip && !skip.onclick) skip.onclick = () => { run.rest = null; syncRestUI(); };
+}
+
+function tickRun() {
+  if (!run) return;
+  if (run.startedAt) {
+    const el = $('#core-clock');
+    if (el) el.textContent = fmtClock(Math.floor((Date.now() - run.startedAt) / 1000));
+  }
+  const r = run.rest;
+  if (!r) return;
+  const left = Math.max(0, Math.ceil((r.endAt - Date.now()) / 1000));
+  updateRestClock();
+  if (left <= 3 && left > 0 && run.lastBeep !== left) { run.lastBeep = left; beep(660, 90); }
+  if (left <= 0) {
+    beep(1040, 350); navigator.vibrate?.([200, 100, 200]);
+    run.rest = null; run.lastBeep = null;
+    syncRestUI();
+    toast('Descanso terminou — próxima série!');
   }
 }
 
-function tick() {
-  if (!run || run.phase !== 'rest') return;
-  const left = Math.max(0, Math.ceil((run.endAt - Date.now()) / 1000));
-  const clock = $('#clock'); const ring = $('#ring');
-  if (clock) clock.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
-  if (ring) ring.style.strokeDashoffset = String(540.4 * (1 - left / (run.restTotal + run.extra)));
-  if (left <= 3 && left > 0 && run.lastBeep !== left) { run.lastBeep = left; beep(660, 90); }
-  if (left <= 0) { beep(1040, 350); navigator.vibrate?.([200, 100, 200]); endRest(); }
-}
-
-function endRest() {
-  if (!run) return;
-  clearInterval(run.timer); run.timer = null; run.lastBeep = null;
-  const nxt = nextStep();
-  if (!nxt) return finishRun();
-  run.i = nxt.i; run.s = nxt.s; run.phase = 'work';
-  drawRun();
-}
-
 function confirmQuit() {
-  if (confirm('Encerrar o treino agora? O que você registrou fica salvo.')) stopRun();
+  if (confirm('Sair do treino agora? O que você registrou fica salvo, mas o dia não será marcado como concluído.')) stopRun();
+}
+
+function confirmFinish() {
+  const t = totals();
+  const pend = t.n - t.ex;
+  if (pend > 0 && !confirm(`Faltam ${pend} exercício(s). Finalizar o treino mesmo assim?`)) return;
+  finishRun();
 }
 
 function finishRun() {
   const title = run.title;
   const dk = run.dayKey;
+  const t = totals();
+  const secs = run.startedAt ? Math.floor((Date.now() - run.startedAt) / 1000) : 0;
   stopRun();
   setDone(dk, true);
   beep(1040, 200); setTimeout(() => beep(1320, 300), 220);
   openSheet(`
     <div class="bar"><h3>Treino concluído 🔥</h3><button data-close>✕</button></div>
-    <div class="empty"><div style="font-size:56px">🏆</div><p><b>${esc(title)}</b><br>Cargas salvas. Na próxima vez o app já sugere o último peso.</p>
+    <div class="empty"><div style="font-size:56px">🏆</div>
+    <p><b>${esc(title)}</b><br>${t.ex}/${t.n} exercícios • ${t.done}/${t.sets} séries${secs ? ' • ' + fmtClock(secs) : ''}<br>Cargas salvas. Na próxima vez o app já sugere o último peso.</p>
     <button class="btn primary big" data-close>Fechar</button></div>
   `);
   modal.querySelectorAll('[data-close]').forEach((b) => (b.onclick = closeSheet));

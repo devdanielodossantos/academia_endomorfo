@@ -175,6 +175,14 @@ Fotos: [free-exercise-db](https://github.com/yuhonas/free-exercise-db) (Unlicens
 - **Atualizações:** com internet, o app sempre carrega a versão nova (rede primeiro, 3 s de limite; depois usa o cache). Ao mudar a lista de arquivos do app, atualize `SHELL` em `sw.js` e, se quiser forçar limpeza do cache, troque `VERSION`.
 - **Testar local:** `npx http-server . -p 5173 -c-1` (o service worker funciona em `localhost`).
 
+## 6.3 Modo treino em grafo (mapa mental)
+
+- **Iniciar treino** abre um mapa: a bolinha do meio é **Iniciar** (depois vira **Finalizar**, com o tempo do treino) e cada exercício do dia é uma bolinha ligada a ela.
+- Toque em **qualquer** bolinha, em qualquer ordem. O anel da bolinha mostra as séries feitas, a linha e o ✓ ficam verdes quando o exercício conclui.
+- Dentro do exercício: as **duas imagens** lado a lado (toque para ampliar), foco, séries × repetições, descanso, última carga e campos de carga/reps. **‹ ›** vão para o exercício anterior/próximo, **◉ Mapa** volta ao grafo, e **Desfazer série** corrige um registro.
+- O descanso continua correndo se você mudar de exercício (aparece uma faixa no topo).
+- **Finalizar** marca o dia como concluído (pede confirmação se faltar exercício). Com mais de 8 exercícios o mapa mostra só foto e número.
+
 ## 7. Próximo passo: Flutter (APK)
 
 1. Instale o Flutter: https://docs.flutter.dev/get-started/install (inclui Android Studio + SDK Android). Confira com `flutter doctor`.
