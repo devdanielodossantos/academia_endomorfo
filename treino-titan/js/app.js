@@ -676,10 +676,20 @@ function drawHub() {
       <span class="lbl">${esc(ex.name)}</span></button>`;
   }).join('');
 
+  // Pizza central: uma fatia por exercício (alinhada à bolinha dele). Laranja = pendente, verde = concluído.
   const started = !!run.startedAt;
-  const core = started
-    ? `<button class="core fin" id="core"><span>Finalizar</span><small id="core-clock">${fmtClock(Math.floor((Date.now() - run.startedAt) / 1000))}</small></button>`
-    : `<button class="core" id="core"><span>▶ Iniciar</span><small>${n} exercícios</small></button>`;
+  const step = 360 / n, gap = n > 1 ? 2.5 : 0;
+  const stops = run.items.map((_, i) => {
+    const a0 = i * step, b0 = (i + 1) * step;
+    const col = exComplete(i) ? 'var(--ok)' : 'var(--accent)';
+    return n > 1 ? `var(--bg) ${a0}deg ${a0 + gap}deg, ${col} ${a0 + gap}deg ${b0}deg` : `${col} 0deg 360deg`;
+  }).join(', ');
+  const pie = `conic-gradient(from ${-step / 2}deg, ${stops})`;
+  const allDone = t.ex === n;
+  const core = `<button class="core ${started ? 'fin' : ''} ${allDone ? 'all' : ''}" id="core" style="background:${pie}" aria-label="${started ? 'Finalizar treino' : 'Iniciar treino'}">
+    <span class="core-in">${started
+      ? `<span>Finalizar</span><small id="core-clock">${fmtClock(Math.floor((Date.now() - run.startedAt) / 1000))}</small>`
+      : `<span>▶ Iniciar</span><small>${n} exercícios</small>`}</span></button>`;
 
   runSheet(`
     <div class="bar"><h3>${esc(run.title)}</h3><button data-close>✕</button></div>
