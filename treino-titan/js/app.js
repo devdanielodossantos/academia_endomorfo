@@ -766,6 +766,8 @@ function drawExercise() {
       `}
     </div>
   `, (s) => {
+    // dentro do exercício, o ✕ volta ao mapa (sair do treino é só pelo ✕ do mapa)
+    s.querySelector('[data-close]').onclick = () => { run.cur = null; drawRun(); };
     const go = (k) => { run.cur = ((k % n) + n) % n; drawRun(); };
     s.querySelector('#prev').onclick = () => go(i - 1);
     s.querySelector('#next').onclick = () => go(i + 1);
